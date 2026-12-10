@@ -37,9 +37,9 @@ namespace ModelLite
                 "Red = file missing or server not reachable.\n" +
                 "Read only - nothing is changed.");
             Add(before, "UnloadLinks", "Unload\nLinks", "UnloadLinksCommand", "unload", true,
-                "Make a light copy of a model with the links you choose unloaded.",
-                "For non-workshared models. Creates <name>_Lite.rvt next to the original; the links you untick open as Unloaded.\n" +
-                "The original file is never touched. Workshared models are refused - use Light Open for them.");
+                "Unload the links you don't need - a light copy, or for you only on workshared models.",
+                "Non-workshared: creates <name>_Lite.rvt next to the original; the links you untick open as Unloaded. The original is never touched.\n" +
+                "Workshared: the links you untick are unloaded FOR YOU ONLY in your local (Unload for me). The central and teammates are not affected.");
             Add(before, "LightOpen", "Light\nOpen", "LightOpenCommand", "open", true,
                 "Open a workshared model with only the worksets you need.",
                 "Tick the worksets to open. Worksets that hold only links are unticked for you, and if Workset Explorer was run you see what each workset contains.\n" +

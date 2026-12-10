@@ -293,10 +293,12 @@ namespace ModelLite
         DataGridView _g;
         List<LinkInfo> _items;
 
-        public UnloadForm(string hostPath, string copyPath, List<LinkInfo> items)
+        public UnloadForm(string hostPath, string copyPath, List<LinkInfo> items) : this(hostPath, copyPath, items, false) { }
+
+        public UnloadForm(string hostPath, string copyPath, List<LinkInfo> items, bool forMe)
         {
             _items = items;
-            Text = "Unload Links - works on a COPY";
+            Text = forMe ? "Unload Links - for you only (workshared)" : "Unload Links - works on a COPY";
             Width = 1000; Height = 560;
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9f);
@@ -307,8 +309,11 @@ namespace ModelLite
             top.Dock = DockStyle.Top;
             top.Height = 52;
             top.Padding = new Padding(8, 6, 8, 0);
-            top.Text = "Uncheck the links you DON'T want loaded. The original file will NOT be touched.\r\n" +
-                       "A new copy will be created:  " + copyPath;
+            top.Text = forMe
+                ? "Uncheck the links you DON'T want loaded. They are unloaded FOR YOU ONLY (Unload for me) in your local.\r\n" +
+                  "The central model and your teammates are not affected."
+                : "Uncheck the links you DON'T want loaded. The original file will NOT be touched.\r\n" +
+                  "A new copy will be created:  " + copyPath;
 
             _g = UiHelp.NewGrid();
             DataGridViewCheckBoxColumn chk = new DataGridViewCheckBoxColumn();
@@ -343,7 +348,7 @@ namespace ModelLite
             _g.BringToFront();
             bar.Width = ClientSize.Width;
             UiHelp.AddButton(bar, "Cancel", 130, DialogResult.Cancel);
-            UiHelp.AddButton(bar, "Create Lite Copy", 260, DialogResult.OK);
+            UiHelp.AddButton(bar, forMe ? "Unload for me and open" : "Create Lite Copy", 260, DialogResult.OK);
         }
 
         public Dictionary<long, bool> GetChoices()

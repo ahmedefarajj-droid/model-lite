@@ -20,7 +20,7 @@ To update later, press **Update** on the Model Lite tab. To remove, run `Uninsta
 | Button | What it does |
 |---|---|
 | Links Report | Lists every link of a model without opening it: Revit version, size, status, duplicates. Read only. |
-| Unload Links | Makes a `_Lite.rvt` copy of a non-workshared model with chosen links unloaded. The original is not touched. |
+| Unload Links | Non-workshared: makes a `_Lite.rvt` copy with chosen links unloaded (original not touched). Workshared: unloads the chosen links for you only (Unload for me) in your local. |
 | Light Open | Opens a workshared model with only the worksets you need. Reuses your existing local. The central is not modified. |
 | Reopen Last | Reopens your last Light Open with the same worksets. |
 
@@ -48,7 +48,7 @@ Hover any button in Revit for a short explanation and video. A full overview vid
 
 - Only Family CAD Finder > Remove CAD changes the model, after a preview and a confirmation, with a backup of every family. Nothing is synced by the tool.
 - Temporary hide is never saved or synced.
-- Unload Links only writes to a new copy.
+- Unload Links writes only to a new copy (non-workshared) or to your own local (workshared, Unload for me - never synced by the tool).
 
 ## Build (for maintainers)
 

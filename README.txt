@@ -9,7 +9,8 @@ Created by Ahmed Abdelmoniem and Ahmed Elsayed
 
 قبل الفتح:
 - Links Report    : كل اللينكات من غير ما تفتح الموديل - النسخة، الحجم، المفقود، المتكرر.
-- Unload Links    : نسخة _Lite.rvt من غير اللينكات اللي تختارها (للملفات غير الـ workshared). الأصلي ما بيتلمسش.
+- Unload Links    : غير الـ workshared: نسخة _Lite.rvt من غير اللينكات اللي تختارها، والأصلي ما بيتلمسش.
+                    الـ workshared: اللينكات اللي تشيلها بتتعمل Unload for me في الـ local بتاعك بس. التيم والـ central مش بيتأثروا.
 - Light Open      : يفتح الـ workshared بالـ worksets اللي محتاجها بس، وبيفتح الـ local بتاعك بدل ما ينسخ الـ central.
 - Reopen Last     : آخر موديل بنفس الـ worksets بدوسة واحدة.
 

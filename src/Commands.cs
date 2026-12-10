@@ -85,8 +85,8 @@ namespace ModelLite
         }
     }
 
-    // 2) Unload Links - writes ONLY to a new copy. Never touches the original. Refuses workshared files.
-    [Transaction(TransactionMode.ReadOnly)]
+    // 2) Unload Links - non-workshared: writes ONLY to a new copy. Workshared: "Unload for me" in your own local.
+    [Transaction(TransactionMode.Manual)]
     public class UnloadLinksCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
@@ -106,11 +106,8 @@ namespace ModelLite
                 BasicFileInfo bfi = BasicFileInfo.Extract(path);
                 if (bfi.IsWorkshared)
                 {
-                    Common.Info("Workshared model - not supported here",
-                        "Copying a workshared (central or local) model is not safe, so Unload Links does not work on it.\n\n" +
-                        "Use 'Light Open' instead: it opens the model with the link worksets closed, without changing the central.\n\n" +
-                        "Nothing was changed.");
-                    return Result.Cancelled;
+                    // Workshared: never copy it. Unload the chosen links FOR YOU ONLY in your own local.
+                    return ForMeFlow.Run(uiapp, path, bfi);
                 }
 
                 bool stopped;
@@ -174,7 +171,19 @@ namespace ModelLite
                 UIApplication uiapp = data.Application;
                 string path = Common.PickRvt("Light Open - choose a workshared model (central or your local)");
                 if (path == null) return Result.Cancelled;
+                return Open(uiapp, path);
+            }
+            catch (Exception ex)
+            {
+                Common.Info("Light Open failed", ex.Message + "\n\nThe central model was not modified.");
+                return Result.Failed;
+            }
+        }
 
+        internal static Result Open(UIApplication uiapp, string path)
+        {
+            try
+            {
                 if (Common.IsOpenInSession(uiapp, path))
                 {
                     Common.Info("Already open", "This model is already open in Revit.");
@@ -264,7 +273,7 @@ namespace ModelLite
         }
 
         // Looks for your newest local of this central in Documents and Documents\ModelLite Locals.
-        static string FindExistingLocal(string centralPath, string user)
+        internal static string FindExistingLocal(string centralPath, string user)
         {
             string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             string central = Path.GetFileNameWithoutExtension(centralPath);
@@ -310,7 +319,7 @@ namespace ModelLite
             return t.Show() == TaskDialogResult.CommandLink1;
         }
 
-        static string Safe(string s)
+        internal static string Safe(string s)
         {
             if (string.IsNullOrEmpty(s)) return "user";
             foreach (char c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
@@ -485,6 +494,22 @@ namespace ModelLite
             return false;
         }
 
+        // True when Revit accepted the "Unload for me" call (no exception). Does not check the load state.
+        public static bool TryUnloadLocally(Document doc, RevitLinkType t, out string error)
+        {
+            error = null;
+            foreach (MethodInfo m in typeof(RevitLinkType).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance))
+            {
+                if (m.Name != "UnloadLocally") continue;
+                object[] args = BuildArgs(m.GetParameters(), doc, t.Id);
+                if (args == null) continue;
+                try { m.Invoke(m.IsStatic ? null : t, args); return true; }
+                catch (TargetInvocationException ex) { error = ex.InnerException != null ? ex.InnerException.Message : ex.Message; return false; }
+            }
+            error = "Unload for me is not available in this Revit version.";
+            return false;
+        }
+
         public static void RevertForMe(Document doc, RevitLinkType t)
         {
             foreach (MethodInfo m in typeof(RevitLinkType).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance))
@@ -514,6 +539,113 @@ namespace ModelLite
         }
     }
 
+    // Unload Links on a workshared model: "Unload for me" inside YOUR local. The central and teammates are not affected.
+    static class ForMeFlow
+    {
+        public static Result Run(UIApplication uiapp, string path, BasicFileInfo bfi)
+        {
+            bool stopped;
+            List<LinkInfo> items = ProgressForm.RunScan(path, false, out stopped);
+            if (stopped) return Result.Cancelled;
+            items = items.Where(i => i.IsRevitLink && i.Level == 0).ToList();
+            if (items.Count == 0)
+            {
+                Common.Info("No Revit links", "This model has no Revit links. Nothing to unload.");
+                return Result.Cancelled;
+            }
+
+            Dictionary<long, bool> choices;
+            using (UnloadForm f = new UnloadForm(path, null, items, true))
+            {
+                if (f.ShowDialog() != DialogResult.OK) return Result.Cancelled;
+                choices = f.GetChoices();
+            }
+            List<LinkInfo> chosen = items.Where(i => choices.ContainsKey(LinkScanner.IdValue(i.RefId)) && !choices[LinkScanner.IdValue(i.RefId)]).ToList();
+            if (chosen.Count == 0)
+            {
+                Common.Info("Nothing to unload", "All links are ticked to load. Nothing was changed.");
+                return Result.Cancelled;
+            }
+
+            // Your local: the file you picked if it is a local, otherwise your newest local, otherwise a new one.
+            string user = uiapp.Application.Username;
+            string local;
+            if (!bfi.IsCentral) local = path;
+            else
+            {
+                local = LightOpenCommand.FindExistingLocal(path, user);
+                if (local == null)
+                {
+                    string localDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ModelLite Locals");
+                    Directory.CreateDirectory(localDir);
+                    local = Path.Combine(localDir, Path.GetFileNameWithoutExtension(path) + "_" + LightOpenCommand.Safe(user) + "_" + Common.Stamp() + ".rvt");
+                    WorksharingUtils.CreateNewLocal(LinkScanner.ToModelPath(path), LinkScanner.ToModelPath(local));
+                }
+            }
+            if (Common.IsOpenInSession(uiapp, local))
+            {
+                Common.Info("Close the model first", "Your local is open in Revit:\n" + local + "\n\nClose it, then run Unload Links again. Nothing was changed.");
+                return Result.Cancelled;
+            }
+
+            // Step 1: open your local in the background with ALL worksets closed (fast), mark the links "Unload for me", save the local.
+            List<string> accepted = new List<string>(), refused = new List<string>();
+            OpenOptions o = new OpenOptions();
+            o.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
+            Document d = uiapp.Application.OpenDocumentFile(LinkScanner.ToModelPath(local), o);
+            try
+            {
+                List<RevitLinkType> types = new FilteredElementCollector(d).OfClass(typeof(RevitLinkType)).Cast<RevitLinkType>().ToList();
+                foreach (LinkInfo i in chosen)
+                {
+                    RevitLinkType t = d.GetElement(i.RefId) as RevitLinkType
+                                      ?? types.FirstOrDefault(x => string.Equals(x.Name, i.Name, StringComparison.OrdinalIgnoreCase));
+                    if (t == null) { refused.Add(i.Name + " - not found in your local"); continue; }
+                    string err;
+                    if (LocalLinks.TryUnloadLocally(d, t, out err)) accepted.Add(i.Name);
+                    else refused.Add(i.Name + " - " + err);
+                }
+                if (accepted.Count > 0) d.Save();   // saves YOUR local only - no sync, the central is not touched
+            }
+            finally
+            {
+                d.Close(false);
+            }
+
+            if (accepted.Count == 0)
+            {
+                Common.Info("Revit refused Unload for me",
+                    string.Join("\n", refused.Take(15)) +
+                    "\n\nNothing was changed. Open the model (Light Open, with those links' worksets open), then use Links Panel > Unload for me.");
+                return Result.Failed;
+            }
+
+            // Step 2: open your local the Light Open way (choose worksets).
+            Result r = LightOpenCommand.Open(uiapp, local);
+            if (r != Result.Succeeded) return r;
+
+            // Step 3: report the real state of each link after opening.
+            Document a = uiapp.ActiveUIDocument != null ? uiapp.ActiveUIDocument.Document : null;
+            List<string> report = new List<string>();
+            if (a != null)
+            {
+                List<RevitLinkType> types = new FilteredElementCollector(a).OfClass(typeof(RevitLinkType)).Cast<RevitLinkType>().ToList();
+                foreach (string n in accepted)
+                {
+                    RevitLinkType t = types.FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
+                    string st = t == null ? "?" : t.GetLinkedFileStatus().ToString();
+                    report.Add(n + "  ->  " + st);
+                }
+            }
+            string msg = "Your local: " + local + "\n\nLink status now:\n" + string.Join("\n", report) +
+                         "\n\nThese links are unloaded for YOU only. Teammates and the central are not affected." +
+                         "\nNext time use Reopen Last - they stay unloaded until you reload them (Links Panel).";
+            if (refused.Count > 0) msg += "\n\nNot unloaded:\n" + string.Join("\n", refused.Take(10));
+            Common.Info("Unload for me - done", msg);
+            return Result.Succeeded;
+        }
+    }
+
     [Transaction(TransactionMode.ReadOnly)]
     public class AboutCommand : IExternalCommand
     {
@@ -522,7 +654,7 @@ namespace ModelLite
             Common.Info("Model Lite " + Updater.Current + " - Revit 2022 to 2026",
                 "Before opening:\n" +
                 "  Links Report  - versions/sizes/missing links, read only.\n" +
-                "  Unload Links  - makes a _Lite copy with chosen links unloaded (non-workshared files).\n" +
+                "  Unload Links  - non-workshared: a _Lite copy. Workshared: Unload for me in your local.\n" +
                 "  Light Open    - opens a workshared model with link worksets closed.\n" +
                 "  Reopen Last   - same model, same worksets, one click.\n\n" +
                 "While working:\n" +
