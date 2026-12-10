@@ -1,4 +1,4 @@
-## Model Lite 2.0.1
+## Model Lite 2.0.2
 
-- Setup and Update now work while Revit is open. Keep working; the new version loads the next time you open Revit.
-- Each version installs in its own folder, older ones are cleaned up automatically.
+- Fix: "Revit cannot run the external application" after installing from a downloaded zip. Setup now unblocks the files Windows marks as downloaded.
+- Setup and Update work while Revit is open; the new version loads the next time you open Revit.

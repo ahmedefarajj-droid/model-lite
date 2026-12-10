@@ -22,6 +22,9 @@ if not exist "%HERE%bin" (
   goto :fail
 )
 
+rem Files downloaded from the internet are blocked by Windows, and Revit refuses to load a blocked DLL.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -LiteralPath '%HERE%' -Recurse | Unblock-File" >nul 2>&1
+
 set "FOUND="
 set "ERR="
 for %%V in (2022 2023 2024 2025 2026) do (
@@ -69,6 +72,7 @@ if errorlevel 1 (
 )
 copy /Y "%HERE%icons\*.png" "%OUT%\icons\" >nul
 if exist "%HERE%videos\*.mp4" copy /Y "%HERE%videos\*.mp4" "%OUT%\videos\" >nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -LiteralPath '%OUT%' -Recurse | Unblock-File" >nul 2>&1
 
 rem Point Revit to the new version (read only when Revit starts).
 (
