@@ -1,0 +1,53 @@
+# Model Lite
+
+Revit add-in for opening and working with heavy, link-heavy models faster.
+Works with Revit 2022, 2023, 2024, 2025 and 2026.
+
+Created by Ahmed Abdelmoniem and Ahmed Elsayed.
+
+## Install
+
+1. Download `ModelLite.zip` from [Releases](../../releases/latest).
+2. Unzip it and double-click `Setup.bat`.
+3. Open Revit. You will find a new tab: **Model Lite**.
+
+To update later, press **Update** on the Model Lite tab. To remove, run `Uninstall.bat`.
+
+## Buttons
+
+**Before opening**
+
+| Button | What it does |
+|---|---|
+| Links Report | Lists every link of a model without opening it: Revit version, size, status, duplicates. Read only. |
+| Unload Links | Makes a `_Lite.rvt` copy of a non-workshared model with chosen links unloaded. The original is not touched. |
+| Light Open | Opens a workshared model with only the worksets you need. Reuses your existing local. The central is not modified. |
+| Reopen Last | Reopens your last Light Open with the same worksets. |
+
+**While working**
+
+| Button | What it does |
+|---|---|
+| Workset Explorer | Shows what each workset contains. Saved on your PC so Light Open can show it before opening. |
+| Workset Check | Shows whether each link sits on its own workset. |
+| Open View Lite | Opens a view with chosen links hidden before it is drawn (temporary). |
+| 3D Box | 3D of the current plan's area (this level to the next) or of the selection, with the section box set first. |
+| Lite View | Temporarily hides links in the active view. Press again to show them. |
+| Links Panel | Unload for me / reload links. Teammates are not affected. |
+
+Hover any button in Revit for a short explanation and video. A full overview video is attached to each release.
+
+## Safety
+
+- Nothing changes the central model.
+- Temporary hide is never saved or synced.
+- Unload Links only writes to a new copy.
+
+## Build (for maintainers)
+
+```
+dotnet build ModelLite.csproj -c Release -p:RevitVersion=2024
+```
+
+Releases are built by GitHub Actions for all versions when a tag like `v2.0.1` is pushed.
+Before tagging, set the same version in `src/AssemblyInfo.cs` and write the notes in `CHANGELOG_LATEST.md`.

@@ -1,0 +1,24 @@
+Model Lite - Revit 2022 / 2023 / 2024 / 2025 / 2026
+Created by Ahmed Abdelmoniem and Ahmed Elsayed
+
+التسطيب: دبل كليك على Setup.bat. افتح Revit بعدها، هتلاقي تاب Model Lite.
+التحديث: زرار Update في التاب.
+الإزالة: اقفل Revit ودبل كليك على Uninstall.bat.
+
+حط الماوس على أي زرار في Revit هيظهرلك شرح وفيديو قصير.
+
+قبل الفتح:
+- Links Report    : كل اللينكات من غير ما تفتح الموديل - النسخة، الحجم، المفقود، المتكرر.
+- Unload Links    : نسخة _Lite.rvt من غير اللينكات اللي تختارها (للملفات غير الـ workshared). الأصلي ما بيتلمسش.
+- Light Open      : يفتح الـ workshared بالـ worksets اللي محتاجها بس، وبيفتح الـ local بتاعك بدل ما ينسخ الـ central.
+- Reopen Last     : آخر موديل بنفس الـ worksets بدوسة واحدة.
+
+وانت شغال:
+- Workset Explorer: كل workset فيه إيه. بيتحفظ عندك عشان Light Open يعرضه قبل الفتح.
+- Workset Check   : كل لينك على workset لوحده ولا لأ.
+- Open View Lite  : يفتح view واللينكات اللي تختارها مخفية مؤقتًا قبل الرسم.
+- 3D Box          : 3D لمنطقة البلان (الدور ده للي فوقه) أو حوالين العناصر المحددة.
+- Lite View       : يخفي اللينكات مؤقتًا في الـ view الحالية، ودوسة تانية ترجّعها.
+- Links Panel     : Unload for me / Reload. التيم مش بيتأثر.
+
+مفيش حاجة بتعدّل في الـ central.
