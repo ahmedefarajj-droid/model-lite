@@ -49,5 +49,6 @@ Hover any button in Revit for a short explanation and video. A full overview vid
 dotnet build ModelLite.csproj -c Release -p:RevitVersion=2024
 ```
 
-Releases are built by GitHub Actions for all versions when a tag like `v2.0.1` is pushed.
-Before tagging, set the same version in `src/AssemblyInfo.cs` and write the notes in `CHANGELOG_LATEST.md`.
+Every push to `main` builds all Revit versions with GitHub Actions and publishes a release
+named after the version in `src/AssemblyInfo.cs`. To ship a new version: raise that version,
+write the notes in `CHANGELOG_LATEST.md`, and push.
