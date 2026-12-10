@@ -14,6 +14,8 @@ using Panel = System.Windows.Forms.Panel;
 using TextBox = System.Windows.Forms.TextBox;
 using Color = System.Drawing.Color;
 
+using TaskDialog = Autodesk.Revit.UI.TaskDialog;
+
 namespace ModelLite
 {
     public class WsSummary

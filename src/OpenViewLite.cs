@@ -16,6 +16,8 @@ using TextBox = System.Windows.Forms.TextBox;
 using Color = System.Drawing.Color;
 using Point = System.Drawing.Point;
 
+using TaskDialog = Autodesk.Revit.UI.TaskDialog;
+
 namespace ModelLite
 {
     // Which links to hide (by kind + name). Remembered on this PC: %APPDATA%\ModelLite\hide_links.txt

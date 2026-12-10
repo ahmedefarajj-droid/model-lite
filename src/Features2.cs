@@ -16,6 +16,8 @@ using TextBox = System.Windows.Forms.TextBox;
 using Color = System.Drawing.Color;
 using Point = System.Drawing.Point;
 
+using TaskDialog = Autodesk.Revit.UI.TaskDialog;
+
 namespace ModelLite
 {
     // ---------- Remembers the last Light Open (stored in %APPDATA%\ModelLite\last_open.txt) ----------

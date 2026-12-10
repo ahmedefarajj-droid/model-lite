@@ -9,6 +9,8 @@ using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 
+using TaskDialog = Autodesk.Revit.UI.TaskDialog;
+
 namespace ModelLite
 {
     // Lets "before opening" buttons work when no model is open.
