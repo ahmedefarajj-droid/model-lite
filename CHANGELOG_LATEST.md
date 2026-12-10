@@ -1,8 +1,4 @@
-## Model Lite 2.0.0
+## Model Lite 2.0.1
 
-- Works on Revit 2022, 2023, 2024, 2025 and 2026.
-- New look for every window.
-- Hover any ribbon button: clear explanation + short video.
-- Update button: checks GitHub and installs new versions in one click.
-- Light Open reuses your existing local instead of copying the central again.
-- Workset Explorer, Workset Check, Open View Lite (choose links), 3D Box.
+- Setup and Update now work while Revit is open. Keep working; the new version loads the next time you open Revit.
+- Each version installs in its own folder, older ones are cleaned up automatically.

@@ -64,7 +64,7 @@ namespace ModelLite
         public static bool IsNewer(Release r) { return r != null && r.Ver > Current; }
 
         // Downloads the release zip, extracts it and starts its Setup.bat (which waits for Revit to close).
-        public static void DownloadAndInstall(Release r)
+        public static bool DownloadAndInstall(Release r)
         {
             string dir = Path.Combine(Path.GetTempPath(), "ModelLite_update", r.Tag);
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
@@ -82,10 +82,15 @@ namespace ModelLite
 
             string[] setups = Directory.GetFiles(outDir, "Setup.bat", SearchOption.AllDirectories);
             if (setups.Length == 0) throw new FileNotFoundException("Setup.bat was not found in the downloaded release.");
-            ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"\"" + setups[0] + "\"\"");
+            ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"\"" + setups[0] + "\" /auto\"");
             psi.WorkingDirectory = Path.GetDirectoryName(setups[0]);
-            psi.UseShellExecute = true;
-            Process.Start(psi);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            using (Process p = Process.Start(psi))
+            {
+                if (!p.WaitForExit(180000)) return false;
+                return p.ExitCode == 0;
+            }
         }
 
         // ---- background check at Revit start ----
@@ -145,7 +150,7 @@ namespace ModelLite
             td.MainInstruction = "Version " + r.Ver + " is available";
             td.MainContent = "You have " + Updater.Current + ".\n\n" +
                              (string.IsNullOrEmpty(r.Notes) ? "" : "What's new:\n" + Trim(r.Notes, 900) + "\n\n") +
-                             "Install now? The installer will ask you to save/sync and close Revit, then finish by itself.";
+                             "Install now? You can keep working - the new version loads the next time you open Revit.";
             td.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Download and install");
             td.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Not now");
             td.FooterText = "Created by Ahmed Abdelmoniem and Ahmed Elsayed";
@@ -153,9 +158,14 @@ namespace ModelLite
 
             try
             {
-                Updater.DownloadAndInstall(r);
-                Common.Info("Installer started",
-                    "A black installer window opened.\n\nSave / Sync your work and close Revit. The installer finishes by itself; then open Revit again.");
+                if (!Updater.DownloadAndInstall(r))
+                {
+                    Common.Info("Update did not finish",
+                        "The installer did not report success. Download ModelLite.zip and run Setup.bat from:\n" + Updater.ReleasesPage);
+                    return Result.Failed;
+                }
+                Common.Info("Update installed",
+                    "Version " + r.Ver + " is installed. Keep working - it loads the next time you open Revit.");
                 return Result.Succeeded;
             }
             catch (Exception ex)

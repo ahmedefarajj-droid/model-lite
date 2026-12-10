@@ -10,7 +10,6 @@ on:
       - 'videos/**'
       - 'Setup.bat'
       - 'Uninstall.bat'
-      - 'ModelLite.addin'
       - 'README.txt'
       - 'CHANGELOG_LATEST.md'
       - '.github/workflows/release.yml'
@@ -46,6 +45,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Read version
+        id: ver
+        run: |
+          v=$(grep -oP 'AssemblyVersion\("\K[0-9]+\.[0-9]+\.[0-9]+' src/AssemblyInfo.cs)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Package ModelLite.zip
         run: |
           mkdir -p pkg/ModelLite
@@ -53,13 +57,9 @@ jobs:
             mkdir -p pkg/ModelLite/bin/$v
             cp artifacts/dll-$v/ModelLite.dll pkg/ModelLite/bin/$v/
           done
-          cp -r icons videos Setup.bat Uninstall.bat README.txt ModelLite.addin pkg/ModelLite/
+          cp -r icons videos Setup.bat Uninstall.bat README.txt pkg/ModelLite/
+          echo ${{ steps.ver.outputs.version }}> pkg/ModelLite/version.txt
           cd pkg && zip -r ../ModelLite.zip ModelLite
-      - name: Read version
-        id: ver
-        run: |
-          v=$(grep -oP 'AssemblyVersion\("\K[0-9]+\.[0-9]+\.[0-9]+' src/AssemblyInfo.cs)
-          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Publish release v${{ steps.ver.outputs.version }}
         uses: softprops/action-gh-release@v2
         with:
