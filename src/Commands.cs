@@ -542,31 +542,14 @@ namespace ModelLite
     // Unload Links on a workshared model: "Unload for me" inside YOUR local. The central and teammates are not affected.
     static class ForMeFlow
     {
+        static bool IsUnloaded(RevitLinkType t)
+        {
+            try { return t.GetLinkedFileStatus().ToString().IndexOf("Unloaded", StringComparison.OrdinalIgnoreCase) >= 0; }
+            catch { return false; }
+        }
+
         public static Result Run(UIApplication uiapp, string path, BasicFileInfo bfi)
         {
-            bool stopped;
-            List<LinkInfo> items = ProgressForm.RunScan(path, false, out stopped);
-            if (stopped) return Result.Cancelled;
-            items = items.Where(i => i.IsRevitLink && i.Level == 0).ToList();
-            if (items.Count == 0)
-            {
-                Common.Info("No Revit links", "This model has no Revit links. Nothing to unload.");
-                return Result.Cancelled;
-            }
-
-            Dictionary<long, bool> choices;
-            using (UnloadForm f = new UnloadForm(path, null, items, true))
-            {
-                if (f.ShowDialog() != DialogResult.OK) return Result.Cancelled;
-                choices = f.GetChoices();
-            }
-            List<LinkInfo> chosen = items.Where(i => choices.ContainsKey(LinkScanner.IdValue(i.RefId)) && !choices[LinkScanner.IdValue(i.RefId)]).ToList();
-            if (chosen.Count == 0)
-            {
-                Common.Info("Nothing to unload", "All links are ticked to load. Nothing was changed.");
-                return Result.Cancelled;
-            }
-
             // Your local: the file you picked if it is a local, otherwise your newest local, otherwise a new one.
             string user = uiapp.Application.Username;
             string local;
@@ -588,60 +571,102 @@ namespace ModelLite
                 return Result.Cancelled;
             }
 
-            // Step 1: open your local in the background with ALL worksets closed (fast), mark the links "Unload for me", save the local.
-            List<string> accepted = new List<string>(), refused = new List<string>();
+            // Step 1: open your local in the background with ALL worksets closed (fast) and read each link's state for you.
+            List<string> unloaded = new List<string>(), reloaded = new List<string>(), refused = new List<string>();
             OpenOptions o = new OpenOptions();
             o.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
             Document d = uiapp.Application.OpenDocumentFile(LinkScanner.ToModelPath(local), o);
             try
             {
-                List<RevitLinkType> types = new FilteredElementCollector(d).OfClass(typeof(RevitLinkType)).Cast<RevitLinkType>().ToList();
-                foreach (LinkInfo i in chosen)
+                List<RevitLinkType> types = new FilteredElementCollector(d).OfClass(typeof(RevitLinkType)).Cast<RevitLinkType>()
+                    .Where(x => !x.IsNestedLink).OrderBy(x => x.Name).ToList();
+                if (types.Count == 0)
                 {
-                    RevitLinkType t = d.GetElement(i.RefId) as RevitLinkType
-                                      ?? types.FirstOrDefault(x => string.Equals(x.Name, i.Name, StringComparison.OrdinalIgnoreCase));
-                    if (t == null) { refused.Add(i.Name + " - not found in your local"); continue; }
-                    string err;
-                    if (LocalLinks.TryUnloadLocally(d, t, out err)) accepted.Add(i.Name);
-                    else refused.Add(i.Name + " - " + err);
+                    Common.Info("No Revit links", "This model has no Revit links. Nothing was changed.");
+                    return Result.Cancelled;
                 }
-                if (accepted.Count > 0) d.Save();   // saves YOUR local only - no sync, the central is not touched
+
+                List<LinkInfo> items = new List<LinkInfo>();
+                Dictionary<long, RevitLinkType> map = new Dictionary<long, RevitLinkType>();
+                foreach (RevitLinkType t in types)
+                {
+                    LinkInfo i = new LinkInfo();
+                    i.RefId = t.Id; i.Name = t.Name; i.Type = "Revit"; i.Exists = true; i.IsRevitLink = true;
+                    i.Status = IsUnloaded(t) ? "Unloaded for you" : "Loaded for you";
+                    try { i.FullPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(t.GetExternalFileReference().GetAbsolutePath()); } catch { }
+                    items.Add(i);
+                    map[LinkScanner.IdValue(t.Id)] = t;
+                }
+
+                Dictionary<long, bool> choices;
+                using (UnloadForm f = new UnloadForm(path, null, items, true))
+                {
+                    if (f.ShowDialog() != DialogResult.OK) return Result.Cancelled;
+                    choices = f.GetChoices();
+                }
+
+                foreach (KeyValuePair<long, bool> c in choices)
+                {
+                    RevitLinkType t = map[c.Key];
+                    bool wasUnloaded = IsUnloaded(t);
+                    try
+                    {
+                        string err;
+                        if (!c.Value && !wasUnloaded)
+                        {
+                            if (LocalLinks.TryUnloadLocally(d, t, out err)) unloaded.Add(t.Name);
+                            else refused.Add(t.Name + " (unload) - " + err);
+                        }
+                        else if (c.Value && wasUnloaded)
+                        {
+                            LocalLinks.RevertForMe(d, t);
+                            reloaded.Add(t.Name);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Exception e = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                        refused.Add(t.Name + " - " + e.Message);
+                    }
+                }
+                if (unloaded.Count + reloaded.Count > 0) d.Save();   // saves YOUR local only - no sync, the central is not touched
             }
             finally
             {
                 d.Close(false);
             }
 
-            if (accepted.Count == 0)
+            if (unloaded.Count + reloaded.Count == 0)
             {
-                Common.Info("Revit refused Unload for me",
-                    string.Join("\n", refused.Take(15)) +
-                    "\n\nNothing was changed. Open the model (Light Open, with those links' worksets open), then use Links Panel > Unload for me.");
-                return Result.Failed;
+                string why = refused.Count > 0 ? string.Join("\n", refused.Take(15)) + "\n\n" : "No change was chosen.\n\n";
+                Common.Info(refused.Count > 0 ? "Revit refused the change" : "Nothing changed",
+                    why + "Your local was not changed." + (refused.Count > 0 ? " Open the model (Light Open), then use Links Panel." : ""));
+                return refused.Count > 0 ? Result.Failed : Result.Cancelled;
             }
 
             // Step 2: open your local the Light Open way (choose worksets).
             Result r = LightOpenCommand.Open(uiapp, local);
             if (r != Result.Succeeded) return r;
 
-            // Step 3: report the real state of each link after opening.
+            // Step 3: report the real state of each changed link after opening.
             Document a = uiapp.ActiveUIDocument != null ? uiapp.ActiveUIDocument.Document : null;
             List<string> report = new List<string>();
             if (a != null)
             {
                 List<RevitLinkType> types = new FilteredElementCollector(a).OfClass(typeof(RevitLinkType)).Cast<RevitLinkType>().ToList();
-                foreach (string n in accepted)
+                foreach (string n in unloaded.Concat(reloaded))
                 {
                     RevitLinkType t = types.FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
-                    string st = t == null ? "?" : t.GetLinkedFileStatus().ToString();
-                    report.Add(n + "  ->  " + st);
+                    string st = "?";
+                    try { if (t != null) st = t.GetLinkedFileStatus().ToString(); } catch { }
+                    report.Add((unloaded.Contains(n) ? "Unload  " : "Load    ") + n + "  ->  " + st);
                 }
             }
             string msg = "Your local: " + local + "\n\nLink status now:\n" + string.Join("\n", report) +
-                         "\n\nThese links are unloaded for YOU only. Teammates and the central are not affected." +
-                         "\nNext time use Reopen Last - they stay unloaded until you reload them (Links Panel).";
-            if (refused.Count > 0) msg += "\n\nNot unloaded:\n" + string.Join("\n", refused.Take(10));
-            Common.Info("Unload for me - done", msg);
+                         "\n\nThis is for YOU only. Teammates and the central are not affected, even after you sync." +
+                         "\nA link reloaded here still shows as not loaded if its workset is closed.";
+            if (refused.Count > 0) msg += "\n\nNot changed:\n" + string.Join("\n", refused.Take(10));
+            Common.Info("Unload Links - done", msg);
             return Result.Succeeded;
         }
     }
