@@ -32,7 +32,6 @@ namespace ModelLite
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
-            ProgressForm p = null;
             try
             {
                 UIDocument uidoc = data.Application.ActiveUIDocument;
@@ -44,74 +43,46 @@ namespace ModelLite
                     return Result.Cancelled;
                 }
 
-                // How many times each family is placed
+                // How many times each family is placed, and one placed instance per type
                 Dictionary<long, int> placed = new Dictionary<long, int>();
+                Dictionary<long, FamilyInstance> onePerType = new Dictionary<long, FamilyInstance>();
                 foreach (FamilyInstance fi in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>())
                 {
                     try
                     {
                         long fid = LinkScanner.IdValue(fi.Symbol.Family.Id);
                         int n; placed.TryGetValue(fid, out n); placed[fid] = n + 1;
+                        long sid = LinkScanner.IdValue(fi.Symbol.Id);
+                        if (!onePerType.ContainsKey(sid)) onePerType[sid] = fi;
                     }
                     catch { }
                 }
 
-                List<Family> fams = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
-                    .Where(f => f.IsEditable && !f.IsInPlace).OrderBy(f => f.Name).ToList();
+                int failed = 0, checkedCount;
+                bool stopped;
+                List<FamCadRow> rows = QuickScan(doc, onePerType.Values.ToList(), placed, out stopped, out checkedCount);
 
-                p = new ProgressForm("Family CAD Finder");
-                p.Show();
-                List<FamCadRow> rows = new List<FamCadRow>();
-                int i = 0, failed = 0;
-                foreach (Family f in fams)
+                if (rows.Count == 0 && !stopped)
                 {
-                    i++;
-                    if (!p.Step("Checking family " + i + " of " + fams.Count + ":  " + f.Name)) break;
-                    Document fdoc = null;
-                    try
-                    {
-                        fdoc = doc.EditFamily(f);
-                        List<ImportInstance> imps = new FilteredElementCollector(fdoc).OfClass(typeof(ImportInstance))
-                            .Cast<ImportInstance>().ToList();
-                        if (imps.Count == 0) continue;
-
-                        FamCadRow r = new FamCadRow();
-                        r.Family = f.Name;
-                        r.FamilyId = f.Id;
-                        try { r.Category = f.FamilyCategory != null ? f.FamilyCategory.Name : ""; } catch { }
-                        r.Imports = imps.Count;
-                        HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        foreach (ImportInstance ii in imps)
-                        {
-                            try { if (ii.Category != null) names.Add(ii.Category.Name); } catch { }
-                            r.Objects += CountGeometry(ii);
-                        }
-                        r.Dwgs = string.Join(", ", names.Take(3)) + (names.Count > 3 ? " ..." : "");
-                        int n; placed.TryGetValue(LinkScanner.IdValue(f.Id), out n);
-                        r.Placed = n;
-                        r.Weight = (long)r.Objects * Math.Max(1, n);
-                        r.HasOther = HasOtherGeometry(fdoc);
-                        rows.Add(r);
-                    }
-                    catch { failed++; }
-                    finally
-                    {
-                        if (fdoc != null) { try { fdoc.Close(false); } catch { } }
-                    }
+                    TaskDialog ask = new TaskDialog(Common.Title);
+                    ask.MainInstruction = "Quick scan found no CAD in placed families";
+                    ask.MainContent = "Run a deep scan? It opens every placed family one by one - accurate but slow on big models.";
+                    ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Deep scan");
+                    ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Close");
+                    if (ask.Show() != TaskDialogResult.CommandLink1) return Result.Succeeded;
+                    rows = DeepScan(doc, placed, out stopped, out checkedCount, out failed);
                 }
-                bool stopped = p.Cancelled;
-                p.Close(); p.Dispose(); p = null;
 
                 if (rows.Count == 0)
                 {
                     Common.Info(stopped ? "Stopped" : "No CAD inside families",
                         stopped ? "Stopped before any family with CAD was found." :
-                        "None of the " + fams.Count + " editable families contains CAD." + (failed > 0 ? "\n(" + failed + " could not be checked.)" : ""));
+                        "No placed family contains CAD." + (failed > 0 ? "\n(" + failed + " could not be checked.)" : ""));
                     return Result.Succeeded;
                 }
 
                 rows = rows.OrderByDescending(r => r.Weight).ToList();
-                FamilyCadForm form = new FamilyCadForm(rows, fams.Count, stopped, failed);
+                FamilyCadForm form = new FamilyCadForm(rows, checkedCount, stopped, failed);
                 DialogResult res = form.ShowDialog();
                 FamCadRow pick = form.Selected;
 
@@ -131,10 +102,160 @@ namespace ModelLite
             }
             catch (Exception ex)
             {
-                if (p != null) { try { p.Close(); } catch { } }
                 Common.Info("Family CAD Finder failed", ex.Message);
                 return Result.Failed;
             }
+        }
+
+        // Quick: reads the drawing of one placed instance per type. CAD inside a family is drawn
+        // under the "Imports in Families" category, so no family has to be opened.
+        static List<FamCadRow> QuickScan(Document doc, List<FamilyInstance> samples, Dictionary<long, int> placed,
+                                         out bool stopped, out int checkedFamilies)
+        {
+            stopped = false;
+            ElementId imp = null;
+            try { Category c = Category.GetCategory(doc, BuiltInCategory.OST_ImportObjectStyles); if (c != null) imp = c.Id; } catch { }
+            Dictionary<long, FamCadRow> byFam = new Dictionary<long, FamCadRow>();
+            Dictionary<long, HashSet<string>> layers = new Dictionary<long, HashSet<string>>();
+            HashSet<long> fams = new HashSet<long>();
+            Dictionary<long, bool> styleIsCad = new Dictionary<long, bool>();
+            Options o = new Options();
+
+            ProgressForm p = new ProgressForm("Family CAD Finder - quick scan");
+            p.Show();
+            try
+            {
+                int i = 0;
+                foreach (FamilyInstance fi in samples)
+                {
+                    i++;
+                    if ((i & 15) == 0 && !p.Step("Reading type " + i + " of " + samples.Count)) { stopped = true; break; }
+                    Family f;
+                    try { f = fi.Symbol.Family; } catch { continue; }
+                    long fid = LinkScanner.IdValue(f.Id);
+                    fams.Add(fid);
+                    int cad = 0, other = 0;
+                    HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    try { Walk(doc, fi.get_Geometry(o), imp, styleIsCad, names, ref cad, ref other, 0); } catch { continue; }
+                    if (cad == 0) continue;
+
+                    FamCadRow r;
+                    if (!byFam.TryGetValue(fid, out r))
+                    {
+                        r = new FamCadRow();
+                        r.Family = f.Name; r.FamilyId = f.Id;
+                        try { r.Category = f.FamilyCategory != null ? f.FamilyCategory.Name : ""; } catch { }
+                        int n; placed.TryGetValue(fid, out n); r.Placed = n;
+                        byFam[fid] = r;
+                        layers[fid] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    }
+                    r.Objects = Math.Max(r.Objects, cad);
+                    r.HasOther = r.HasOther || other > 0;
+                    layers[fid].UnionWith(names);
+                }
+            }
+            finally { p.Close(); p.Dispose(); }
+
+            foreach (KeyValuePair<long, FamCadRow> kv in byFam)
+            {
+                FamCadRow r = kv.Value;
+                HashSet<string> ln = layers[kv.Key];
+                r.Imports = Math.Max(1, ln.Count);
+                r.Dwgs = ln.Count == 0 ? "(CAD)" : ln.Count + " layer(s): " + string.Join(", ", ln.Take(3)) + (ln.Count > 3 ? " ..." : "");
+                r.Weight = (long)r.Objects * Math.Max(1, r.Placed);
+            }
+            checkedFamilies = fams.Count;
+            return byFam.Values.ToList();
+        }
+
+        static void Walk(Document doc, GeometryElement ge, ElementId imp, Dictionary<long, bool> cache, HashSet<string> names,
+                         ref int cad, ref int other, int depth)
+        {
+            if (ge == null || depth > 8) return;
+            foreach (GeometryObject g in ge)
+            {
+                GeometryInstance gi = g as GeometryInstance;
+                if (gi != null) { Walk(doc, gi.GetSymbolGeometry(), imp, cache, names, ref cad, ref other, depth + 1); continue; }
+                bool isCad = false;
+                ElementId sid = g.GraphicsStyleId;
+                if (imp != null && sid != null && sid != ElementId.InvalidElementId)
+                {
+                    long k = LinkScanner.IdValue(sid);
+                    if (!cache.TryGetValue(k, out isCad))
+                    {
+                        GraphicsStyle gs = doc.GetElement(sid) as GraphicsStyle;
+                        Category c = gs == null ? null : gs.GraphicsStyleCategory;
+                        isCad = c != null && (c.Id == imp || (c.Parent != null && c.Parent.Id == imp) ||
+                                              IsCadName(c.Name) || (c.Parent != null && IsCadName(c.Parent.Name)));
+                        cache[k] = isCad;
+                    }
+                    if (isCad)
+                    {
+                        try { GraphicsStyle gs = doc.GetElement(sid) as GraphicsStyle; if (gs != null && names.Count < 50) names.Add(gs.GraphicsStyleCategory.Name); } catch { }
+                    }
+                }
+                if (isCad) cad++; else other++;
+            }
+        }
+
+        static bool IsCadName(string n)
+        {
+            n = (n ?? "").ToLowerInvariant();
+            return n.EndsWith(".dwg") || n.EndsWith(".dxf") || n.EndsWith(".dgn") || n.EndsWith(".sat") || n.EndsWith(".skp");
+        }
+
+        // Deep: opens each placed family (skips annotation families). Slow, but sees CAD the quick scan can't.
+        static List<FamCadRow> DeepScan(Document doc, Dictionary<long, int> placed, out bool stopped, out int checkedCount, out int failed)
+        {
+            List<Family> fams = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
+                .Where(f => f.IsEditable && !f.IsInPlace && placed.ContainsKey(LinkScanner.IdValue(f.Id)) &&
+                            (f.FamilyCategory == null || f.FamilyCategory.CategoryType != CategoryType.Annotation))
+                .OrderBy(f => f.Name).ToList();
+            checkedCount = fams.Count;
+            failed = 0;
+            List<FamCadRow> rows = new List<FamCadRow>();
+            ProgressForm p = new ProgressForm("Family CAD Finder - deep scan");
+            p.Show();
+            int i = 0;
+            try
+            {
+                foreach (Family f in fams)
+                {
+                    i++;
+                    if (!p.Step("Opening family " + i + " of " + fams.Count + ":  " + f.Name)) break;
+                    Document fdoc = null;
+                    try
+                    {
+                        fdoc = doc.EditFamily(f);
+                        List<ImportInstance> imps = new FilteredElementCollector(fdoc).OfClass(typeof(ImportInstance)).Cast<ImportInstance>().ToList();
+                        if (imps.Count == 0) continue;
+                        FamCadRow r = new FamCadRow();
+                        r.Family = f.Name; r.FamilyId = f.Id;
+                        try { r.Category = f.FamilyCategory != null ? f.FamilyCategory.Name : ""; } catch { }
+                        r.Imports = imps.Count;
+                        HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (ImportInstance ii in imps)
+                        {
+                            try { if (ii.Category != null) names.Add(ii.Category.Name); } catch { }
+                            r.Objects += CountGeometry(ii);
+                        }
+                        r.Dwgs = string.Join(", ", names.Take(3)) + (names.Count > 3 ? " ..." : "");
+                        int n; placed.TryGetValue(LinkScanner.IdValue(f.Id), out n);
+                        r.Placed = n;
+                        r.Weight = (long)r.Objects * Math.Max(1, n);
+                        r.HasOther = HasOtherGeometry(fdoc);
+                        rows.Add(r);
+                    }
+                    catch { failed++; }
+                    finally { if (fdoc != null) { try { fdoc.Close(false); } catch { } } }
+                }
+            }
+            finally
+            {
+                stopped = p.Cancelled;
+                p.Close(); p.Dispose();
+            }
+            return rows;
         }
 
         // Is there anything besides the CAD (3D forms, lines, nested families, regions)?
@@ -194,7 +315,7 @@ namespace ModelLite
             top.Dock = DockStyle.Top;
             top.Height = 70;
             top.Padding = new Padding(8, 6, 8, 0);
-            top.Text = (stopped ? "[STOPPED - partial list]   " : "") + "Families with CAD: " + rows.Count + " of " + checkedCount + " checked" +
+            top.Text = (stopped ? "[STOPPED - partial list]   " : "") + "Families with CAD: " + rows.Count + " of " + checkedCount + " placed families" +
                        (failed > 0 ? "   (" + failed + " could not be opened)" : "") + "\r\n" +
                        "Heaviest first (CAD objects x times placed). Nothing changed yet. Tick families and press 'Remove CAD' to make them light -\r\n" +
                        "a backup of each family WITH its CAD is saved first, and 'Restore Family CAD' puts it back. 'Other drawing = NO' means the family would be empty.";

@@ -1,5 +1,4 @@
-## Model Lite 2.1.0
+## Model Lite 2.1.1
 
-- New: Family CAD Finder. Lists the families that have CAD inside them, heaviest first (CAD size x times placed).
-- New: Remove CAD from the families you tick. Each family is backed up with its CAD first, then the light family is loaded back. This makes the model really lighter.
-- New: Restore Family CAD puts the CAD back from the backup.
+- Family CAD Finder is now fast: it reads the drawing of the placed families instead of opening every family. A big model takes seconds.
+- Deep scan (opens each family) is still offered if the quick scan finds nothing.
