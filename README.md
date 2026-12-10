@@ -35,11 +35,18 @@ To update later, press **Update** on the Model Lite tab. To remove, run `Uninsta
 | Lite View | Temporarily hides links in the active view. Press again to show them. |
 | Links Panel | Unload for me / reload links. Teammates are not affected. |
 
+**Families**
+
+| Button | What it does |
+|---|---|
+| Family CAD Finder | Lists families with CAD inside them, heaviest first. Tick families and press Remove CAD: each one is backed up with its CAD, then the CAD is removed and the light family is loaded back. Changes the model. |
+| Restore Family CAD | Loads the backed-up families back with their CAD. |
+
 Hover any button in Revit for a short explanation and video. A full overview video is attached to each release.
 
 ## Safety
 
-- Nothing changes the central model.
+- Only Family CAD Finder > Remove CAD changes the model, after a preview and a confirmation, with a backup of every family. Nothing is synced by the tool.
 - Temporary hide is never saved or synced.
 - Unload Links only writes to a new copy.
 

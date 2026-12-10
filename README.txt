@@ -21,4 +21,8 @@ Created by Ahmed Abdelmoniem and Ahmed Elsayed
 - Lite View       : يخفي اللينكات مؤقتًا في الـ view الحالية، ودوسة تانية ترجّعها.
 - Links Panel     : Unload for me / Reload. التيم مش بيتأثر.
 
-مفيش حاجة بتعدّل في الـ central.
+Families:
+- Family CAD Finder : الـ families اللي جواها CAD من الأتقل للأخف. تعلّم وتدوس Remove CAD: backup لكل family بالـ CAD، وبعدين يمسح الـ CAD ويعمل Load للنسخة الخفيفة. ده بيعدّل الموديل.
+- Restore Family CAD: يرجّع الـ families بالـ CAD من الـ backup.
+
+مفيش حاجة بتعمل Sync لوحدها.

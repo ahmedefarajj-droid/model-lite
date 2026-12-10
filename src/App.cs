@@ -72,6 +72,16 @@ namespace ModelLite
                 "Unload or reload links - for you only.",
                 "Workshared models: Unload for me - your teammates are not affected. Unloaded links free memory.");
 
+            RibbonPanel famPanel = app.CreateRibbonPanel(Tab, "Families");
+            Add(famPanel, "FamilyCadFinder", "Family CAD\nFinder", "FamilyCadFinderCommand", "famcad", false,
+                "Find families with CAD inside them - heaviest first - and make them light.",
+                "Reads every family (nothing is changed) and lists the ones with CAD inside, heaviest first.\n" +
+                "Tick families and press Remove CAD: each family is backed up WITH its CAD as .rfa, then the CAD is deleted and the light family is loaded back.\n" +
+                "This changes the model - sync after your BIM manager agrees. 'Restore Family CAD' undoes it.");
+            Add(famPanel, "RestoreFamilyCad", "Restore\nFamily CAD", "RestoreFamilyCadCommand", "restore", false,
+                "Put the CAD back into families from a backup.",
+                "Pick a backup folder made by Family CAD Finder (Documents\\ModelLite Family Backups). The families are reloaded with their CAD; values set in the project are kept.");
+
             RibbonPanel about = app.CreateRibbonPanel(Tab, "Model Lite " + Updater.Current);
             _updateBtn = Add(about, "Update", "Update", "UpdateCommand", "update", true,
                 "Check GitHub for a newer version of Model Lite.",
