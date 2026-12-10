@@ -55,12 +55,17 @@ namespace ModelLite
             string folder = Path.Combine(BackupRoot, Safe(model) + "_" + Common.Stamp());
 
             int empty = rows.Count(r => !r.HasOther);
+            HashSet<long> famIds = new HashSet<long>(rows.Select(r => LinkScanner.IdValue(r.FamilyId)));
+            List<Dimension> dims = new List<Dimension>();
+            try { dims = DimSnapshot.FindAffected(doc, famIds); } catch { }
             TaskDialog td = new TaskDialog(Common.Title);
             td.MainInstruction = "Remove the CAD from " + rows.Count + " famil" + (rows.Count == 1 ? "y" : "ies") + "?";
             td.MainContent = "This CHANGES the model: the CAD inside these families is deleted and the light families are loaded back.\n\n" +
                              "First, a backup of every family WITH its CAD is saved to:\n" + folder + "\n" +
                              "'Restore Family CAD' loads them back exactly as they were.\n\n" +
                              (empty > 0 ? "Warning: " + empty + " of them have nothing but CAD and will look empty.\n\n" : "") +
+                             (dims.Count > 0 ? dims.Count + " dimension(s) in the project hang on this CAD - Revit will delete them. " +
+                                               "They are saved with the backup, and 'Restore Family CAD' draws them again.\n\n" : "") +
                              "Nothing is synced. Sync only after your BIM manager agrees.";
             td.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Back up and remove CAD");
             td.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Cancel");
@@ -68,6 +73,8 @@ namespace ModelLite
             if (td.Show() != TaskDialogResult.CommandLink1) return;
 
             Directory.CreateDirectory(folder);
+            int savedDims = 0;
+            if (dims.Count > 0) { try { savedDims = DimSnapshot.Save(doc, dims, folder); } catch { } }
             List<string> report = new List<string>();
             List<string> manifest = new List<string>();
             manifest.Add("Model: " + doc.PathName);
@@ -90,6 +97,8 @@ namespace ModelLite
                     {
                         fdoc = doc.EditFamily(f);
 
+                        string head = "Family " + i + " of " + rows.Count + ":  " + r.Family;
+                        p.Step(head + "\n1/3  saving backup ...");
                         // 1) backup with CAD
                         string backup = Path.Combine(folder, Safe(f.Name) + ".rfa");
                         SaveAsOptions so = new SaveAsOptions();
@@ -98,6 +107,7 @@ namespace ModelLite
                         fdoc.SaveAs(backup, so);
                         if (!File.Exists(backup)) throw new IOException("backup was not written");
 
+                        p.Step(head + "\n2/3  removing CAD ...");
                         // 2) delete CAD inside
                         List<ElementId> imps = new FilteredElementCollector(fdoc).OfClass(typeof(ImportInstance)).ToElementIds().ToList();
                         using (Transaction t = new Transaction(fdoc, "Remove CAD"))
@@ -107,6 +117,7 @@ namespace ModelLite
                             t.Commit();
                         }
 
+                        p.Step(head + "\n3/3  loading into the model - this can take a while on big models ...");
                         // 3) load the light family into the project
                         fdoc.LoadFamily(doc, new KeepValuesLoadOptions());
                         manifest.Add(f.Name + "\t" + Path.GetFileName(backup));
@@ -131,6 +142,7 @@ namespace ModelLite
 
             Common.Info("Families made light: " + ok + " of " + rows.Count,
                 string.Join("\n", report.Take(25)) + (report.Count > 25 ? "\n..." : "") +
+                (savedDims > 0 ? "\n\nDimensions saved for Restore: " + savedDims : "") +
                 "\n\nBackups (with CAD): " + folder +
                 "\n\nNot synced. Check the model, then Sync after your BIM manager agrees. To undo: 'Restore Family CAD'.");
         }
@@ -162,7 +174,7 @@ namespace ModelLite
 
                 TaskDialog td = new TaskDialog(Common.Title);
                 td.MainInstruction = "Load " + files.Length + " famil" + (files.Length == 1 ? "y" : "ies") + " back with their CAD?";
-                td.MainContent = "This changes the model: the families are reloaded from\n" + fb.SelectedPath + "\nValues already set in the project are kept.";
+                td.MainContent = "This changes the model: the families are reloaded from\n" + fb.SelectedPath + "\nValues already set in the project are kept, and saved dimensions are drawn again.";
                 td.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Restore");
                 td.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Cancel");
                 if (td.Show() != TaskDialogResult.CommandLink1) return Result.Cancelled;
@@ -185,7 +197,21 @@ namespace ModelLite
                     }
                     catch (Exception ex) { report.Add("FAILED  " + Path.GetFileNameWithoutExtension(file) + ": " + ex.Message); }
                 }
-                Common.Info("Restored " + ok + " of " + files.Length, string.Join("\n", report.Take(30)));
+                int made = 0, skipped = 0, failedDims = 0;
+                if (File.Exists(Path.Combine(fb.SelectedPath, DimSnapshot.FileName)))
+                {
+                    using (Transaction t = new Transaction(doc, "Model Lite - Restore dimensions"))
+                    {
+                        t.Start();
+                        DimSnapshot.Restore(doc, fb.SelectedPath, out made, out skipped, out failedDims);
+                        t.Commit();
+                    }
+                }
+                string dimText = (made + skipped + failedDims) > 0
+                    ? "\n\nDimensions: " + made + " drawn again" + (skipped > 0 ? ", " + skipped + " were still there" : "") +
+                      (failedDims > 0 ? ", " + failedDims + " could not be placed (the view or the CAD line changed)" : "")
+                    : "";
+                Common.Info("Restored " + ok + " of " + files.Length, string.Join("\n", report.Take(30)) + dimText);
                 return Result.Succeeded;
             }
             catch (Exception ex)

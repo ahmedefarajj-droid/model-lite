@@ -1,4 +1,5 @@
-## Model Lite 2.1.1
+## Model Lite 2.2.0
 
-- Family CAD Finder is now fast: it reads the drawing of the placed families instead of opening every family. A big model takes seconds.
-- Deep scan (opens each family) is still offered if the quick scan finds nothing.
+- Remove CAD now warns how many dimensions in the project hang on that CAD, and saves them with the backup.
+- Restore Family CAD draws those dimensions again after putting the CAD back.
+- The progress window shows each step (backup, remove, load).
